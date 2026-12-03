@@ -347,13 +347,10 @@ JOIN solicitud_transporte AS st
     ON st.nro_solicitud = d.nro_solicitud
 ON CONFLICT (id_solicitud) DO NOTHING;
 
-COMMIT;
-
 --NNNNN
 -- 5. Ventas adicionales para comprobar las consultas con datos de prueba.
 -- Si los datos originales ya se cargaron, ejecutar desde este BEGIN.
 
-BEGIN;
 CREATE TEMP TABLE casos_extra (
     nro_solicitud text PRIMARY KEY,
     cliente_numero text NOT NULL,
