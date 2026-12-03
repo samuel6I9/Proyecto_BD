@@ -348,6 +348,117 @@ JOIN solicitud_transporte AS st
 ON CONFLICT (id_solicitud) DO NOTHING;
 
 COMMIT;
+
+--NNNNN
+-- 5. Ventas adicionales para comprobar las consultas con datos de prueba.
+-- Si los datos originales ya se cargaron, ejecutar desde este BEGIN.
+
+BEGIN;
+CREATE TEMP TABLE casos_extra (
+    nro_solicitud text PRIMARY KEY,
+    cliente_numero text NOT NULL,
+    trabajador_numero text NOT NULL,
+    fecha_venta date NOT NULL,
+    costo numeric(12,2) NOT NULL,
+    estado_entrega text,
+    contenido text NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO casos_extra VALUES
+    ('RC-2026-010', '01', '01', DATE '2026-12-02', 1200, 'entregada',  'Cajas de ropa'),
+    ('RC-2026-011', '01', '02', DATE '2026-12-04', 1600, 'entregada',  'Muebles de oficina'),
+    ('RC-2026-012', '07', '03', DATE '2026-12-08',  900, NULL,         'Paquetes de archivo'),
+    ('RC-2026-013', '14', '01', DATE '2026-12-10', 1100, NULL,         'Cajas de cocina'),
+    ('RC-2026-014', '05', '02', DATE '2026-12-12', 1500, 'en tránsito', 'Repuestos embalados');
+
+-- Excluir los casos que ya se cargaron, usando su número de solicitud.
+DELETE FROM casos_extra AS e
+USING solicitud_transporte AS st
+WHERE st.nro_solicitud = e.nro_solicitud;
+
+INSERT INTO cotizacion (id_cliente, fecha_cotizacion, estado, monto_cotizacion)
+SELECT c.id_cliente, e.fecha_venta - 1, 'aceptada', e.costo
+FROM casos_extra AS e
+JOIN cliente AS c ON c.nombre_completo = 'Cliente Prueba ' || e.cliente_numero;
+
+CREATE TEMP VIEW cotizaciones_extra AS
+SELECT e.*, c.id_cliente, cot.id_cotizacion
+FROM casos_extra AS e
+JOIN cliente AS c ON c.nombre_completo = 'Cliente Prueba ' || e.cliente_numero
+JOIN cotizacion AS cot ON cot.id_cliente = c.id_cliente
+    AND cot.fecha_cotizacion = e.fecha_venta - 1
+    AND cot.estado = 'aceptada';
+
+INSERT INTO cotizacion_servicio (id_cotizacion, id_servicio)
+SELECT e.id_cotizacion, s.id_servicio
+FROM cotizaciones_extra AS e
+JOIN servicio AS s ON s.nombre_servicio = 'Transporte de carga';
+
+INSERT INTO venta (
+    id_cliente, id_cotizacion, fecha_venta, costo_final, estado_entrega,
+    fecha_entrega, autorizacion_retiro, id_trabajador
+)
+SELECT e.id_cliente, e.id_cotizacion, e.fecha_venta, e.costo, e.estado_entrega,
+    CASE WHEN e.estado_entrega = 'entregada' THEN e.fecha_venta + 2 END,
+    true, t.id_trabajador
+FROM cotizaciones_extra AS e
+JOIN trabajador AS t
+    ON t.nombre_completo = 'Trabajador Prueba ' || e.trabajador_numero;
+
+CREATE TEMP VIEW ventas_extra AS
+SELECT e.*, v.id_venta
+FROM cotizaciones_extra AS e
+JOIN venta AS v ON v.id_cotizacion = e.id_cotizacion;
+
+INSERT INTO detalle_venta (id_venta, id_servicio, precio_acordado, fecha_programada)
+SELECT e.id_venta, cs.id_servicio, e.costo, e.fecha_venta + 1
+FROM ventas_extra AS e
+JOIN cotizacion_servicio AS cs ON cs.id_cotizacion = e.id_cotizacion;
+
+INSERT INTO carga (
+    id_cotizacion, id_venta, contenido, unidades,
+    localidad_origen, departamento_origen, direccion_origen,
+    localidad_destino, departamento_destino, direccion_destino
+)
+SELECT e.id_cotizacion, e.id_venta, e.contenido, 4,
+    'Santa Cruz de la Sierra', 'Santa Cruz', '5to anillo',
+    'Cochabamba', 'Cochabamba', 'Zona central'
+FROM ventas_extra AS e;
+
+INSERT INTO solicitud_transporte (
+    id_venta, nro_solicitud, fecha_solicitud, remitente, consignatario
+)
+SELECT e.id_venta, e.nro_solicitud, e.fecha_venta,
+    'Cliente Prueba ' || e.cliente_numero, 'Destinatario ' || e.nro_solicitud
+FROM ventas_extra AS e;
+
+-- Las solicitudes 012 y 013 siguen pendientes de recojo y no tienen guía.
+INSERT INTO guia_transporte (
+    id_solicitud, nro_guia, fecha_guia, remitente, consignatario
+)
+SELECT st.id_solicitud, replace(e.nro_solicitud, 'RC-', 'GT-'),
+    e.fecha_venta + 1, st.remitente, st.consignatario
+FROM ventas_extra AS e
+JOIN solicitud_transporte AS st ON st.id_venta = e.id_venta
+WHERE e.estado_entrega IS NOT NULL;
+
+INSERT INTO pago (id_venta, id_metodo, monto_pago, fecha_pago, concepto)
+SELECT e.id_venta, m.id_metodo, p.monto, e.fecha_venta + p.dias, p.concepto
+FROM (
+    VALUES
+        ('RC-2026-010', 'QR',                   1200, 0, 'Pago total'),
+        ('RC-2026-011', 'Efectivo',              500, 0, 'Adelanto'),
+        ('RC-2026-011', 'Transferencia bancaria', 1100, 2, 'Pago de saldo'),
+        ('RC-2026-014', 'QR',                    600, 0, 'Pago parcial')
+) AS p(nro_solicitud, metodo, monto, dias, concepto)
+JOIN ventas_extra AS e ON e.nro_solicitud = p.nro_solicitud
+JOIN metodo_pago AS m ON m.nombre_metodo = p.metodo;
+
+DROP VIEW ventas_extra;
+DROP VIEW cotizaciones_extra;
+
+COMMIT;
+
 --COMPROBACION DE Q SE GUARDARON LOS DATOS
 /*
 --1.- 	Clientes, trabajadores, servicios y métodos de pago
