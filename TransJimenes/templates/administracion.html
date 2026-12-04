@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administración | Trans Jimenes</title>
+</head>
+<body>
+    <!-- lo nuevo de aqui pa abajo(BD) -->
+    <main>
+        <h1>Administración de Trans Jimenes</h1>
+        <h2>Cobros por cliente</h2>
+        <form method="get">
+    <label for="id_cliente">Cliente:</label>
+
+    <select id="id_cliente" name="id_cliente">
+        <option value="">Todos los clientes</option>
+        {% for cliente in clientes %}
+            <option value="{{ cliente.id_cliente }}" {% if cliente.id_cliente == id_cliente %}selected{% endif %}>
+                {{ cliente.nombre_completo }}
+            </option>
+        {% endfor %}
+    </select>
+
+    <button type="submit">Filtrar</button>
+    </form>
+        <table>
+    <thead>
+        <tr>
+            <th>Venta</th>
+            <th>Cliente</th>
+            <th>Fecha</th>
+            <th>Costo final (Bs)</th>
+            <th>Total cobrado (Bs)</th>
+            <th>Saldo pendiente (Bs)</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for venta in ventas %}
+        <tr>
+            <td>{{ venta.id_venta }}</td>
+            <td>{{ venta.cliente }}</td>
+            <td>{{ venta.fecha_venta }}</td>
+            <td>{{ venta.costo_final }}</td>
+            <td>{{ venta.total_cobrado }}</td>
+            <td>{{ venta.saldo_pendiente }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+<p>
+    <strong>Total pendiente:</strong>
+    Bs {{ "%.2f"|format(ventas|sum(attribute="saldo_pendiente")) }}
+</p>
+<section>
+    <h2>Registrar pago</h2>
+
+    <form method="post" action="/administracion/pagos">
+        <label for="id_venta">Venta a pagar:</label>
+        <select id="id_venta" name="id_venta" required>
+            <option value="">Seleccioná una venta</option>
+            {% for venta in ventas if venta.saldo_pendiente > 0 %}
+                <option value="{{ venta.id_venta }}">
+                    Venta {{ venta.id_venta }} — {{ venta.cliente }} — Saldo Bs {{ venta.saldo_pendiente }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <label for="id_metodo">Método de pago:</label>
+        <select id="id_metodo" name="id_metodo" required>
+            <option value="">Seleccioná un método</option>
+            {% for metodo in metodos_pago %}
+                <option value="{{ metodo.id_metodo }}">
+                    {{ metodo.nombre_metodo }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <p>
+            <label for="monto_pago">Monto a pagar (Bs):</label>
+            <input type="number" id="monto_pago" name="monto_pago"
+                   min="0.01" step="0.01" required>
+        </p>
+
+        <button type="submit">Registrar pago</button>
+    </form>
+</section>
+    </main>
+</body>
+</html>
